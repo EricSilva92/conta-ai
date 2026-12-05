@@ -72,6 +72,19 @@ function stateFrom(data: Record<string, unknown>) {
   return typeof state === "string" ? state.toLowerCase() : "unknown";
 }
 
+function providerErrorMessage(data: Record<string, unknown>) {
+  const message = data["message"] ?? data["error"];
+  const value = Array.isArray(message)
+    ? message.filter((part): part is string => typeof part === "string").join("; ")
+    : message;
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/(bearer\s+)[^\s,;]+/gi, "$1[redacted]")
+    .replace(/((?:api[-_ ]?key|token|password)\s*[:=]\s*)["']?[^"',\s}]+/gi, "$1[redacted]")
+    .slice(0, 240);
+}
+
 export const getWhatsAppStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -147,8 +160,15 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
         body: JSON.stringify(createBody),
       });
       if (!created.response.ok) {
-        console.error(`Evolution instance creation failed [${created.response.status}]`);
-        throw new Error("Não foi possível criar a instância do WhatsApp.");
+        const detail = providerErrorMessage(created.data);
+        console.error(
+          `Evolution instance creation failed [${created.response.status}]${detail ? `: ${detail}` : ""}`,
+        );
+        throw new Error(
+          `A Evolution recusou a criação da instância (HTTP ${created.response.status}).${
+            detail ? ` ${detail}` : " Verifique a chave de API e os logs da Evolution."
+          }`,
+        );
       }
     } else if (!current.response.ok) {
       console.error(`Evolution status request failed [${current.response.status}]`);
