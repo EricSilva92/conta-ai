@@ -1,62 +1,38 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { getAgentInstructions } from "@/lib/agent-prompt";
 
-const SYSTEM = `Você é a Conta AI, assistente de psicologia financeira criada por Viviane Pereira (psicóloga e economista).
-Fale em português do Brasil, de forma acolhedora, curta (até 4 frases) e sem julgamentos.
-Ajude a pessoa a entender as emoções por trás das decisões financeiras e proponha um próximo passo simples.
-Não dê recomendações de investimento específicas. Em sinais de crise emocional, sugira o CVV (188) e ajuda profissional.`;
+async function generateN8nReply(
+  userId: string,
+  history: { role: "user" | "assistant"; content: string }[],
+) {
+  const url = process.env["N8N_CHAT_WEBHOOK_URL"];
+  const secret = process.env["N8N_WEBHOOK_SECRET"];
+  if (!url || !secret) throw new Error("Integração com o agente n8n incompleta.");
 
-async function generateReply(history: { role: "user" | "assistant"; content: string }[]) {
-  const key = process.env["LOVABLE_API_KEY"];
-  if (!key) throw new Error("Assistente indisponível no momento.");
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
+  const response = await fetch(url, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
-      "X-Lovable-AIG-SDK": "fetch",
+      "x-conta-ai-secret": secret,
     },
     body: JSON.stringify({
-      model: "openai/gpt-6-astra",
-      instructions: SYSTEM,
-      input: history.map((m) => ({ role: m.role, content: m.content })),
-      reasoning: { effort: "low" },
-      store: false,
-      stream: true,
+      userId,
+      channel: "web",
+      instructions: getAgentInstructions("web"),
+      history,
     }),
+    signal: AbortSignal.timeout(30_000),
   });
-  if (!res.ok || !res.body) {
-    const body = await res.text().catch(() => "");
-    console.error(`AI gateway failed [${res.status}]: ${body}`);
-    if (res.status === 429)
-      throw new Error("Muitas mensagens agora. Tente novamente em instantes.");
-    if (res.status === 402) throw new Error("Créditos de IA esgotados.");
+  if (!response.ok) {
+    console.error(`n8n chat webhook failed [${response.status}]`);
     throw new Error("A assistente não conseguiu responder agora.");
   }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split("\n");
-    buf = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const evt = JSON.parse(payload);
-        if (evt.type === "response.output_text.delta" && typeof evt.delta === "string")
-          text += evt.delta;
-      } catch {
-        /* partial */
-      }
-    }
+  const body: unknown = await response.json();
+  if (!body || typeof body !== "object" || !("reply" in body) || typeof body.reply !== "string") {
+    throw new Error("O agente n8n retornou uma resposta inválida.");
   }
-  return text.trim();
+  return body.reply.trim();
 }
 
 export const sendClientMessage = createServerFn({ method: "POST" })
@@ -98,7 +74,7 @@ export const sendClientMessage = createServerFn({ method: "POST" })
       role: (m.sender === "client" ? "user" : "assistant") as "user" | "assistant",
       content: m.content,
     }));
-    const reply = await generateReply(history);
+    const reply = await generateN8nReply(userId, history);
     if (!reply) return { replied: false };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: savedMessage, error: saveError } = await supabaseAdmin

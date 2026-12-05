@@ -12,6 +12,9 @@ import { Brand } from "@/components/site/Brand";
 import { isAdmin } from "@/lib/auth-helpers";
 
 export const Route = createFileRoute("/auth")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(typeof search["token"] === "string" ? { token: search["token"] } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Entrar — Conta AI" },
@@ -27,6 +30,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const token = Route.useSearch().token ?? "";
   const [loading, setLoading] = useState(false);
 
   async function routeAfterLogin(userId: string, adminMode: boolean) {
@@ -64,12 +68,19 @@ function AuthPage() {
       password: String(f.get("password")),
       options: {
         emailRedirectTo: `${window.location.origin}/auth`,
-        data: { full_name: String(f.get("name")) },
+        data: {
+          full_name: String(f.get("name")),
+          ...(token ? { whatsapp_signup_token: token } : {}),
+        },
       },
     });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(
+        token
+          ? "Não foi possível vincular seu WhatsApp. Solicite um novo link na conversa."
+          : error.message,
+      );
       return;
     }
     if (data.session) {
@@ -102,12 +113,14 @@ function AuthPage() {
     <div className="flex min-h-screen flex-col items-center justify-center px-4 py-10">
       <Brand size="lg" />
       <div className="card-panel mt-8 w-full max-w-md p-8">
-        <Tabs defaultValue="entrar">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="entrar">Entrar</TabsTrigger>
-            <TabsTrigger value="criar">Criar conta</TabsTrigger>
-            <TabsTrigger value="admin">Admin</TabsTrigger>
-          </TabsList>
+        <Tabs defaultValue={token ? "criar" : "entrar"}>
+          {!token && (
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="entrar">Entrar</TabsTrigger>
+              <TabsTrigger value="criar">Criar conta</TabsTrigger>
+              <TabsTrigger value="admin">Admin</TabsTrigger>
+            </TabsList>
+          )}
 
           <TabsContent value="entrar" className="mt-6 space-y-4">
             <form onSubmit={(e) => signIn(e, false)} className="space-y-4">
@@ -121,6 +134,11 @@ function AuthPage() {
           </TabsContent>
 
           <TabsContent value="criar" className="mt-6 space-y-4">
+            {token && (
+              <p className="rounded-xl bg-secondary p-3 text-sm text-secondary-foreground">
+                Seu número do WhatsApp e o histórico da conversa serão vinculados à conta.
+              </p>
+            )}
             <form onSubmit={signUp} className="space-y-4">
               <Field name="name" label="Nome completo" />
               <Field name="email" label="E-mail" type="email" />
@@ -129,7 +147,12 @@ function AuthPage() {
                 Criar conta
               </Button>
             </form>
-            {GoogleBtn}
+            {!token && GoogleBtn}
+            {token && (
+              <p className="text-center text-xs text-muted-foreground">
+                Use o cadastro por e-mail para vincular seu WhatsApp e manter esta conversa.
+              </p>
+            )}
             <p className="text-center text-xs text-muted-foreground">
               Ao criar a conta, você concorda com os{" "}
               <Link to="/termos" className="underline">
