@@ -12,6 +12,7 @@ type BridgeAction =
       contactName?: string;
     }
   | { action: "context"; clientId?: string; leadId?: string }
+  | { action: "tail"; clientId?: string; leadId?: string }
   | { action: "create_signup_link"; phone: string; contactName?: string }
   | { action: "save_reply"; clientId?: string; leadId?: string; content: string };
 
@@ -58,6 +59,7 @@ function isBridgeAction(value: unknown): value is BridgeAction {
         (body["contactName"] === undefined || typeof body["contactName"] === "string")
       );
     case "context":
+    case "tail":
       return (
         (body["clientId"] === undefined || isUuid(body["clientId"])) &&
         (body["leadId"] === undefined || isUuid(body["leadId"])) &&
@@ -111,15 +113,39 @@ export default async function handler(request: Request) {
         if (error) throw error;
         return jsonResponse({ conversation: data?.[0] ?? null });
       }
-      case "context": {
+      case "context":
+      case "tail": {
         const { data, error } = await supabaseAdmin.rpc("get_whatsapp_context", {
           _client_id: payload.clientId ?? null,
           _lead_id: payload.leadId ?? null,
         });
         if (error) throw error;
+        if (payload.action === "context") {
+          return jsonResponse({
+            context: data,
+            instructions: getAgentInstructions("whatsapp"),
+          });
+        }
+        const ownerColumn = payload.clientId ? "client_id" : "lead_id";
+        const ownerId = payload.clientId ?? payload.leadId;
+        const { data: lastMessage, error: tailError } = await supabaseAdmin
+          .from("messages")
+          .select("sender, provider_message_id, created_at")
+          .eq(ownerColumn, ownerId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (tailError) throw tailError;
         return jsonResponse({
           context: data,
           instructions: getAgentInstructions("whatsapp"),
+          lastMessage: lastMessage
+            ? {
+                sender: lastMessage.sender,
+                providerMessageId: lastMessage.provider_message_id,
+                createdAt: lastMessage.created_at,
+              }
+            : null,
         });
       }
       case "create_signup_link": {

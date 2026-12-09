@@ -1,5 +1,5 @@
 {
-  "name": "Conta AI - Agente WhatsApp",
+  "name": "Conta AI - Atendimento",
   "nodes": [
     {
       "parameters": {
@@ -14,9 +14,7 @@
         0,
         0
       ],
-      "id": "502fbb2b-69c0-446a-8116-3841f042d49a",
-      "name": "Evolution webhook",
-      "webhookId": "1f65414b-e717-4cb6-9f3d-411bfd0bfacb"
+      "name": "Evolution webhook"
     },
     {
       "parameters": {
@@ -29,7 +27,6 @@
         220,
         0
       ],
-      "id": "4b4fe548-0cb9-4b35-88dc-c1332bc292ce",
       "name": "Normalize incoming message"
     },
     {
@@ -49,7 +46,6 @@
         440,
         0
       ],
-      "id": "c41dbe5b-8e80-4e7f-8678-5d27f50f2dd0",
       "name": "Save incoming message"
     },
     {
@@ -63,8 +59,20 @@
         660,
         0
       ],
-      "id": "df6bdcd4-f65a-491e-b6b5-dc5948388907",
       "name": "Skip duplicates and human takeover"
+    },
+    {
+      "parameters": {
+        "amount": 20,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ],
+      "name": "Wait for more messages"
     },
     {
       "parameters": {
@@ -74,31 +82,29 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ ({ action: 'context', clientId: $json.clientId || undefined, leadId: $json.leadId || undefined }) }}",
+        "jsonBody": "={{ ({ action: 'tail', clientId: $json.clientId || undefined, leadId: $json.leadId || undefined }) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        880,
+        1100,
         0
       ],
-      "id": "4ef0fb43-041e-4db8-b88a-d8c609d3cc69",
-      "name": "Load conversation context"
+      "name": "Load conversation tail"
     },
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const context = $json.context;\nif (!context || !Array.isArray(context.messages)) throw new Error('The bridge returned an invalid WhatsApp context.');\n\nconst isFirstLeadMessage = !context.client_id && Boolean(context.lead_id) && context.messages.length === 1;\nreturn [{\n  json: {\n    context,\n    instructions: String($json.instructions || ''),\n    phone: String(context.phone || ''),\n    contactName: String(context.contact_name || ''),\n    clientId: context.client_id || null,\n    leadId: context.lead_id || null,\n    needsSignup: isFirstLeadMessage\n  }\n}];"
+        "jsCode": "const tail = $json;\nconst context = tail.context;\nif (!context || !Array.isArray(context.messages)) throw new Error('The bridge returned an invalid WhatsApp context.');\nconst source = $('Normalize incoming message').first().json;\nconst last = tail.lastMessage || null;\nconst providerId = String(source.providerMessageId || '');\nconst ownsReply = context.ai_enabled === true\n  && last !== null\n  && last.sender === 'client'\n  && (providerId ? last.providerMessageId === providerId : true);\nif (!ownsReply) return [];\nreturn [{\n  json: {\n    context,\n    instructions: String(tail.instructions || ''),\n    phone: String(context.phone || ''),\n    contactName: String(context.contact_name || ''),\n    clientId: context.client_id || null,\n    leadId: context.lead_id || null,\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1100,
+        1320,
         0
       ],
-      "id": "5be1f426-583a-42d2-ab7f-a6d4a27b1937",
-      "name": "Prepare agent context"
+      "name": "Gate and prepare"
     },
     {
       "parameters": {
@@ -111,13 +117,12 @@
           },
           "conditions": [
             {
-              "id": "d07a8f3c-1c47-4e58-9ed1-f2d77f3a5a21",
-              "leftValue": "={{ $json.needsSignup }}",
+              "id": "f9ae822d-f29c-44f0-a58b-94ebfcf1d82c",
+              "leftValue": "={{ $json.leadId }}",
               "rightValue": "",
               "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
+                "type": "string",
+                "operation": "notEmpty"
               }
             }
           ],
@@ -128,11 +133,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1320,
+        1540,
         0
       ],
-      "id": "d1a19b00-d1e4-4a7d-970a-a3b26fc4593b",
-      "name": "First contact without an account?"
+      "name": "WhatsApp lead?"
     },
     {
       "parameters": {
@@ -148,24 +152,22 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1540,
+        1760,
         -120
       ],
-      "id": "f8682ff6-5cab-4f88-805a-039adf371c50",
       "name": "Create personalized signup link"
     },
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const base = $('Prepare agent context').first().json;\nconst signupUrl = $json.signupUrl ? String($json.signupUrl) : null;\nif (base.needsSignup && !signupUrl) throw new Error('The bridge did not return a signup link for a new lead.');\nreturn [{ json: { ...base, signupUrl } }];"
+        "jsCode": "const base = $('Gate and prepare').first().json;\nlet signupUrl = null;\ntry {\n  const link = $('Create personalized signup link').first().json;\n  signupUrl = link && link.signupUrl ? String(link.signupUrl) : null;\n} catch (e) { signupUrl = null; }\nreturn [{ json: { ...base, signupUrl } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         1760,
-        0
+        120
       ],
-      "id": "736d73bb-206e-4a55-9097-c20cdc124459",
       "name": "Compose Gemini input"
     },
     {
@@ -176,7 +178,7 @@
         "nodeCredentialType": "googlePalmApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ ({ system_instruction: { parts: [{ text: $json.instructions + ($json.signupUrl ? '\\n\\nNesta primeira conversa, mantenha exatamente o marcador [[CONTA_AI_CADASTRO]] em uma linha separada no final. Ele serÃ¡ substituÃ­do pelo link pessoal; nÃ£o invente nem exponha outro link.' : '') }] }, contents: $json.context.messages.map((message) => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] })) }) }}",
+        "jsonBody": "={{ ({ system_instruction: { parts: [{ text: $json.instructions + ($json.signupUrl ? '\\n\\nSe decidir convidar a pessoa a criar uma conta gratuita, mantenha exatamente o marcador [[CONTA_AI_CADASTRO]] em uma linha separada no final da mensagem. Ele será substituído por um link pessoal; não invente nem exponha outro link.' : '') }] }, contents: $json.context.messages.map((message) => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] })) }) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -185,13 +187,12 @@
         1980,
         0
       ],
-      "id": "98eacbe2-26ab-424b-b6e9-ce80bb4e105b",
       "name": "Generate empathetic reply"
     },
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const prepared = $('Compose Gemini input').first().json;\nconst parts = $json.candidates?.[0]?.content?.parts;\nconst generated = Array.isArray(parts) ? parts.map((part) => String(part.text || '')).join('').trim() : '';\nif (!generated) throw new Error('Gemini returned no text candidate.');\n\nconst marker = '[[CONTA_AI_CADASTRO]]';\nlet reply = generated;\nif (prepared.signupUrl) {\n  if (reply.includes(marker)) {\n    reply = reply.split(marker).join(prepared.signupUrl).trim();\n  } else {\n    reply = `${reply}\\n\\nSe quiser continuar seu acompanhamento e guardar seu histÃ³rico, crie sua conta por aqui: ${prepared.signupUrl}`;\n  }\n} else {\n  reply = reply.split(marker).join('').trim();\n}\nif (!reply) throw new Error('The formatted agent reply is empty.');\nreturn [{\n  json: {\n    phone: prepared.phone,\n    clientId: prepared.clientId,\n    leadId: prepared.leadId,\n    reply\n  }\n}];"
+        "jsCode": "const prepared = $('Compose Gemini input').first().json;\nconst parts = $json.candidates?.[0]?.content?.parts;\nconst generated = Array.isArray(parts) ? parts.map((part) => String(part.text || '')).join('').trim() : '';\nif (!generated) throw new Error('Gemini returned no text candidate.');\nconst marker = '[[CONTA_AI_CADASTRO]]';\nconst reply = generated.split(marker).join(prepared.signupUrl || '').replace(/\\n{3,}/g, '\\n\\n').trim();\nif (!reply) throw new Error('The formatted agent reply is empty.');\nreturn [{\n  json: {\n    phone: prepared.phone,\n    clientId: prepared.clientId,\n    leadId: prepared.leadId,\n    reply\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -199,7 +200,6 @@
         2200,
         0
       ],
-      "id": "407b567d-51e7-4d00-bd5d-ef203ec22cdc",
       "name": "Format agent reply"
     },
     {
@@ -219,13 +219,12 @@
         2420,
         0
       ],
-      "id": "ccd7206e-ed81-4fa8-9103-2646b82b1f23",
       "name": "Save agent reply"
     },
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "if ($json.saved !== true) throw new Error('The agent reply was not saved to the conversation.');\nreturn [{ json: $('Format agent reply').first().json }];"
+        "jsCode": "if ($json.saved !== true) throw new Error('The agent reply was not saved to the conversation.');\nconst prepared = $('Format agent reply').first().json;\nreturn [{ json: { phone: prepared.phone, reply: prepared.reply } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -233,8 +232,20 @@
         2640,
         0
       ],
-      "id": "e210e162-afd7-4bf9-b1e1-1e69a7b28e3d",
       "name": "Confirm reply saved"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const { phone, reply } = item.json;\n  const blocks = String(reply || '').split(/\\n\\s*\\n/).map((s) => s.trim()).filter(Boolean);\n  const parts = [];\n  for (const block of blocks) {\n    if (block.length <= 350) { parts.push(block); continue; }\n    const sentences = block.match(/[^.!?\\n]+[.!?]?\\s*/g) || [block];\n    let cur = '';\n    for (const s of sentences) {\n      if ((cur + s).length > 350 && cur) { parts.push(cur.trim()); cur = ''; }\n      cur += s;\n    }\n    if (cur.trim()) parts.push(cur.trim());\n  }\n  const finalParts = parts.length ? parts : [String(reply || '').trim()].filter(Boolean);\n  for (const text of finalParts) out.push({ json: { phone, text } });\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        0
+      ],
+      "name": "Split reply into bubbles"
     },
     {
       "parameters": {
@@ -244,7 +255,7 @@
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ ({ number: $json.phone.replace('+', ''), text: $json.reply }) }}",
+        "jsonBody": "={{ ({ number: String($json.phone || '').replace(/\\D/g, ''), text: $json.text }) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -253,7 +264,6 @@
         2860,
         0
       ],
-      "id": "6e814b3b-77ab-472f-9a6b-77f55076ca51",
       "name": "Send reply through Evolution"
     }
   ],
@@ -295,36 +305,47 @@
       "main": [
         [
           {
-            "node": "Load conversation context",
+            "node": "Wait for more messages",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Load conversation context": {
+    "Wait for more messages": {
       "main": [
         [
           {
-            "node": "Prepare agent context",
+            "node": "Load conversation tail",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Prepare agent context": {
+    "Load conversation tail": {
       "main": [
         [
           {
-            "node": "First contact without an account?",
+            "node": "Gate and prepare",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "First contact without an account?": {
+    "Gate and prepare": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp lead?": {
       "main": [
         [
           {
@@ -401,6 +422,17 @@
       "main": [
         [
           {
+            "node": "Split reply into bubbles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split reply into bubbles": {
+      "main": [
+        [
+          {
             "node": "Send reply through Evolution",
             "type": "main",
             "index": 0
@@ -412,11 +444,9 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "timezone": "America/Sao_Paulo"
-  },
-  "versionId": "e4c422a5-b2e6-4c9c-9a94-31803304f0e6",
-  "meta": {
-    "templateCredsSetupCompleted": false
+    "timezone": "America/Sao_Paulo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
   },
   "pinData": {}
 }
