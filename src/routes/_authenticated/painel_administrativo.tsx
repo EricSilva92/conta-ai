@@ -2,13 +2,14 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { LayoutGrid, Users, Search, LogOut } from "@/components/chat/icons";
-import { MessageCircle, QrCode, RefreshCw } from "lucide-react";
+import { Link2, MessageCircle, QrCode, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
   connectWhatsApp,
   getWhatsAppStatus,
   sendAdminWhatsAppMessage,
+  sendLeadSignupLink,
 } from "@/lib/whatsapp.functions";
 import { Brand } from "@/components/site/Brand";
 import { Timeline } from "@/components/chat/Timeline";
@@ -75,6 +76,9 @@ function Painel() {
   const qc = useQueryClient();
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [clients, setClients] = useState<Conversation[]>([]);
+  const [leadMessageCounts, setLeadMessageCounts] = useState<Record<string, number>>({});
+  const [convertedLeads, setConvertedLeads] = useState(0);
+  const [sendingSignupLink, setSendingSignupLink] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [profileDetail, setProfileDetail] = useState<Conversation | null>(null);
@@ -110,7 +114,7 @@ function Painel() {
   }, [user.id, navigate]);
 
   async function loadClients() {
-    const [profilesResult, leadsResult] = await Promise.all([
+    const [profilesResult, leadsResult, convertedResult] = await Promise.all([
       supabase
         .from("profiles")
         .select("id, full_name, email, whatsapp_phone, ai_enabled, last_seen_at, created_at")
@@ -121,6 +125,10 @@ function Painel() {
         .select("id, contact_name, phone_e164, ai_enabled, last_seen_at, created_at")
         .is("linked_profile_id", null)
         .order("last_seen_at", { ascending: false }),
+      supabase
+        .from("whatsapp_leads")
+        .select("id", { count: "exact", head: true })
+        .not("linked_profile_id", "is", null),
     ]);
     if (profilesResult.error || leadsResult.error) {
       toast.error("Não foi possível carregar os usuários.");
@@ -147,6 +155,22 @@ function Painel() {
     );
     setClients(contacts);
     setSelected((s) => s ?? contacts[0]?.key ?? null);
+    setConvertedLeads(convertedResult.count ?? 0);
+    const leadIds = leads.map((l) => l.id);
+    if (leadIds.length > 0) {
+      const { data: msgRows } = await supabase
+        .from("messages")
+        .select("lead_id")
+        .in("lead_id", leadIds)
+        .eq("sender", "client");
+      const counts: Record<string, number> = {};
+      for (const row of msgRows ?? []) {
+        counts[row.lead_id] = (counts[row.lead_id] ?? 0) + 1;
+      }
+      setLeadMessageCounts(counts);
+    } else {
+      setLeadMessageCounts({});
+    }
   }
 
   useEffect(() => {
@@ -211,6 +235,20 @@ function Painel() {
       cs.map((c) => (c.key === current.key ? { ...c, ai_enabled: !current.ai_enabled } : c)),
     );
     toast.success(current.ai_enabled ? "Você assumiu o atendimento." : "A IA voltou a atender.");
+  }
+
+  async function sendSignupLink() {
+    if (!current || current.kind !== "lead") return;
+    setSendingSignupLink(true);
+    try {
+      await sendLeadSignupLink({ data: { leadId: current.id } });
+      toast.success("Link de cadastro enviado pelo WhatsApp.");
+      await loadClients();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível enviar o link.");
+    } finally {
+      setSendingSignupLink(false);
+    }
   }
 
   async function adminSend(t: string) {
@@ -324,13 +362,18 @@ function Painel() {
           </div>
         </header>
 
-        <section id="resumo" className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-5">
+        <section id="resumo" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
           <MetricCard
             label="Usuários cadastrados"
             value={clients.length - leadCount}
             detail="Contas de usuários"
           />
           <MetricCard label="Leads WhatsApp" value={leadCount} detail="Ainda sem cadastro" />
+          <MetricCard
+            label="Cadastros via WhatsApp"
+            value={convertedLeads}
+            detail="Leads que criaram conta"
+          />
           <MetricCard
             label="Atividade recente"
             value={recentlyActive}
@@ -394,6 +437,20 @@ function Painel() {
                         {c.kind === "lead" && (
                           <span className="text-xs font-medium text-primary">Lead WhatsApp</span>
                         )}
+                        {(c.kind === "lead" || !c.ai_enabled) && (
+                          <span className="mt-0.5 flex flex-wrap gap-1">
+                            {c.kind === "lead" && (leadMessageCounts[c.id] ?? 0) >= 3 && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                lead quente
+                              </span>
+                            )}
+                            {!c.ai_enabled && (
+                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                                atendimento humano
+                              </span>
+                            )}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => setSelected(c.key)}
@@ -434,6 +491,22 @@ function Painel() {
                         />
                         {current.ai_enabled ? "Atendimento por IA" : "Atendimento humano"}
                       </span>
+                      {current.kind === "lead" && (
+                        <button
+                          type="button"
+                          onClick={sendSignupLink}
+                          disabled={sendingSignupLink || current.ai_enabled}
+                          title={
+                            current.ai_enabled
+                              ? "Assuma o atendimento para enviar o link"
+                              : "Gera um link de cadastro e envia pelo WhatsApp"
+                          }
+                          className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1 text-xs font-medium text-ink transition hover:bg-muted disabled:opacity-50"
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          {sendingSignupLink ? "Enviando..." : "Link de cadastro"}
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="flex min-h-0 flex-1 flex-col border-t border-border">

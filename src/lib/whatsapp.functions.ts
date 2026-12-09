@@ -197,6 +197,66 @@ export const connectWhatsApp = createServerFn({ method: "POST" })
     };
   });
 
+export const sendLeadSignupLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { leadId: string }) => {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input?.leadId ?? "")
+    ) {
+      throw new Error("Lead inválido.");
+    }
+    return { leadId: input.leadId };
+  })
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: lead, error: leadError } = await supabaseAdmin
+      .from("whatsapp_leads")
+      .select("id, phone_e164, contact_name, linked_profile_id")
+      .eq("id", data.leadId)
+      .maybeSingle();
+    if (leadError || !lead) throw new Error("Não foi possível localizar o lead.");
+    if (lead.linked_profile_id) throw new Error("Este lead já possui conta vinculada.");
+
+    const { data: token, error: tokenError } = await supabaseAdmin.rpc(
+      "create_whatsapp_signup_token",
+      { _phone_e164: lead.phone_e164, _contact_name: lead.contact_name },
+    );
+    if (tokenError || !token) throw new Error("Não foi possível gerar o link de cadastro.");
+
+    const appUrl = process.env["APP_PUBLIC_URL"] || "https://usecontaai.tec.br";
+    const signupUrl = new URL("/auth", appUrl);
+    signupUrl.searchParams.set("token", token);
+    const firstName = lead.contact_name?.trim().split(/\s+/)[0];
+    const text = `Oi${firstName ? `, ${firstName}` : ""}! Aqui é a Conta Aí. Para continuar seu acompanhamento e guardar todo o nosso histórico, crie sua conta gratuita por aqui: ${signupUrl.toString()}`;
+
+    const webhookUrl = process.env["N8N_SEND_MESSAGE_WEBHOOK_URL"];
+    const webhookSecret = process.env["N8N_WEBHOOK_SECRET"];
+    if (webhookUrl && webhookSecret) {
+      const sendResponse = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-conta-ai-secret": webhookSecret },
+        body: JSON.stringify({ phone: lead.phone_e164, text }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!sendResponse.ok) {
+        console.error(`n8n WhatsApp send failed [${sendResponse.status}]`);
+        throw new Error("Não foi possível enviar o link pelo WhatsApp.");
+      }
+    }
+
+    const { error: saveError } = await supabaseAdmin.from("messages").insert({
+      lead_id: lead.id,
+      sender: "admin",
+      content: text,
+    });
+    if (saveError) {
+      console.error("Could not save signup link message", saveError);
+      throw new Error("O link foi gerado, mas não foi possível salvar no histórico.");
+    }
+    return { sent: true };
+  });
+
 export const sendAdminWhatsAppMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(

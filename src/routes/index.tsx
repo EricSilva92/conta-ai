@@ -1,5 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Brain, HeartHandshake, LineChart, Store, Sparkles, ShieldCheck } from "lucide-react";
+import {
+  Brain,
+  Compass,
+  HeartHandshake,
+  LineChart,
+  MessageCircle,
+  Repeat,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Eye,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SiteShell } from "@/components/site/SiteLayout";
 import heroLogo from "@/assets/contaai-logo-com-nome-e-slogan.png";
@@ -79,12 +91,17 @@ function Home() {
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg" className="rounded-full px-8">
-              <Link to="/auth">Começar agora</Link>
+              <a href="https://wa.me/557598805240" target="_blank" rel="noopener noreferrer">
+                <MessageCircle className="mr-2 h-5 w-5" /> Começar pelo WhatsApp
+              </a>
             </Button>
             <Button asChild size="lg" variant="outline" className="rounded-full px-8">
               <Link to="/como-funciona">Como funciona</Link>
             </Button>
           </div>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Sem cadastro para começar: converse com a Conta Aí no WhatsApp e veja seu Mapa inicial.
+          </p>
         </div>
         <div className="card-panel flex items-center justify-center p-10">
           <img
@@ -106,6 +123,126 @@ function Home() {
               <p className="mt-2 text-sm text-muted-foreground">{f.text}</p>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="mx-auto mt-20 max-w-6xl px-6">
+        <div className="card-panel p-10 md:p-14">
+          <p className="text-sm font-semibold uppercase tracking-wide text-primary">
+            Uma casa, vários jeitos de cuidar do dinheiro
+          </p>
+          <h2 className="mt-3 font-display text-3xl font-bold text-ink md:text-4xl">
+            Conta AI é um produto da <span className="text-gradient-brand">FinStress</span>
+          </h2>
+          <p className="mt-4 max-w-3xl text-muted-foreground">
+            A FinStress nasceu para tratar a relação entre pessoas e dinheiro como uma questão de
+            saúde emocional. O Conta AI é o primeiro produto da casa: psicologia financeira com
+            atendimento por IA e acompanhamento humano. Novos produtos para diferentes momentos da
+            vida financeira estão a caminho.
+          </p>
+        </div>
+      </section>
+
+      <section className="mx-auto mt-20 max-w-6xl px-6">
+        <div className="max-w-2xl">
+          <p className="text-sm font-semibold uppercase tracking-wide text-primary">Metodologia</p>
+          <h2 className="mt-3 font-display text-3xl font-bold text-ink md:text-4xl">
+            Método P.A.U.S.A.
+          </h2>
+          <p className="mt-4 text-muted-foreground">
+            Antes de mexer nos números, entendemos o que está por trás das decisões. O P.A.U.S.A. é
+            o caminho que a Conta Aí percorre com você:
+          </p>
+        </div>
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              icon: Eye,
+              t: "Auto-observação",
+              d: "Perceber o que você sente antes, durante e depois de cada decisão financeira.",
+            },
+            {
+              icon: Search,
+              t: "Avaliação de alternativas",
+              d: "Olhar para as opções que existiam e entender por que uma delas venceu.",
+            },
+            {
+              icon: Compass,
+              t: "Escolhas conscientes",
+              d: "Decidir com intenção, mesmo quando a resposta não é a mais fácil.",
+            },
+            {
+              icon: Repeat,
+              t: "Aprendizado contínuo",
+              d: "Revisar o que funcionou e o que não funcionou, sem culpa e sem pressa.",
+            },
+          ].map((s) => (
+            <div key={s.t} className="card-panel p-6">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-primary">
+                <s.icon className="h-5 w-5" />
+              </div>
+              <h3 className="mt-4 font-semibold text-ink">{s.t}</h3>
+              <p className="mt-2 text-sm text-muted-foreground">{s.d}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="mx-auto mt-20 max-w-6xl px-6">
+        <div className="grid items-center gap-10 lg:grid-cols-2">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-wide text-primary">
+              Primeira entrega
+            </p>
+            <h2 className="mt-3 font-display text-3xl font-bold text-ink md:text-4xl">
+              Seu Mapa inicial
+            </h2>
+            <p className="mt-4 text-muted-foreground">
+              Depois de uma conversa pelo WhatsApp, a Conta Aí monta um resumo do seu cenário
+              financeiro: como entra seu dinheiro, quais são seus compromissos e qual padrão aparece
+              nas decisões. É um retrato do momento — revisável e sem julgamento.
+            </p>
+            <Button asChild className="mt-6 rounded-full px-8">
+              <a href="https://wa.me/557598805240" target="_blank" rel="noopener noreferrer">
+                <MessageCircle className="mr-2 h-5 w-5" /> Gerar meu Mapa pelo WhatsApp
+              </a>
+            </Button>
+          </div>
+          <div className="card-panel p-6">
+            <div className="rounded-xl border border-border bg-muted/50 p-5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Exemplo de Mapa inicial
+              </p>
+              <div className="mt-4 space-y-3 text-sm">
+                <div>
+                  <p className="font-medium text-ink">Renda</p>
+                  <p className="text-muted-foreground">
+                    Variável, com base de ~R$ 4–6 mil/mês. Pico em meses de maior demanda.
+                  </p>
+                </div>
+                <div>
+                  <p className="font-medium text-ink">Compromissos fixos</p>
+                  <p className="text-muted-foreground">
+                    Aluguel, duas assinaturas e uma parcela. Total estimado: ~R$ 3.200/mês.
+                  </p>
+                </div>
+                <div>
+                  <p className="font-medium text-ink">Padrão identificado</p>
+                  <p className="text-muted-foreground">
+                    Meses fracos tendem a gerar compras para compensar a ansiedade — o
+                    arrependimento aparece depois do pagamento.
+                  </p>
+                </div>
+                <div className="rounded-lg bg-success-soft p-3 text-success">
+                  <p className="font-medium">Próximo passo sugerido</p>
+                  <p>
+                    Separar um valor fixo para meses fracos, combinado no dia em que o dinheiro
+                    entra.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
